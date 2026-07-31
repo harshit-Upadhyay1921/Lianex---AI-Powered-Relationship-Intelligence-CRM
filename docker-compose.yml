@@ -1,0 +1,172 @@
+services:
+  postgres:
+    image: postgres:17
+    container_name: lianex-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: lianex_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  django:
+    build:
+      context: ./Rel-CRM-Backend
+      dockerfile: Dockerfile
+
+    container_name: lianex-django
+
+    restart: unless-stopped
+
+    env_file:
+      - ./Rel-CRM-Backend/.env
+
+    ports:
+      - "8000:8000"
+
+    volumes:
+      - ./Rel-CRM-Backend:/app
+      
+    depends_on:
+      - postgres
+
+  celery-worker:
+    build:
+      context: ./Rel-CRM-Backend
+      dockerfile: Dockerfile
+
+    container_name: lianex-celery-worker
+
+    restart: unless-stopped
+
+    env_file:
+      - ./Rel-CRM-Backend/.env
+
+    depends_on:
+      - postgres
+
+    command: >
+      uv run celery -A config worker --loglevel=info
+
+  redis:
+    image: redis:latest
+
+    container_name: lianex-redis
+
+    restart: unless-stopped
+
+    ports:
+      - "6379:6379"
+
+  celery-beat:
+    build:
+      context: ./Rel-CRM-Backend
+      dockerfile: Dockerfile
+
+    container_name: lianex-celery-beat
+
+    restart: unless-stopped
+
+    env_file:
+      - ./Rel-CRM-Backend/.env
+
+    depends_on:
+      - postgres
+      - redis
+
+    command: >
+      uv run celery -A config beat --loglevel=info
+
+  react:
+    build:
+      context: ./Rel-CRM-Frontend
+      dockerfile: Dockerfile
+
+    container_name: lianex-react
+
+    restart: unless-stopped
+
+    ports:
+      - "5173:5173"
+
+    volumes:
+      - ./Rel-CRM-Frontend:/app
+      - /app/node_modules
+
+    depends_on:
+      - django
+
+    command: npm run dev -- --host 0.0.0.0
+
+volumes:
+  postgres_data:
+
+    # NOTE :-
+    # ==========================
+    # Types of Docker Volumes
+    # ==========================
+    #
+    # 1. Named Volume
+    # ----------------
+    # Example:
+    #   postgres_data:/var/lib/postgresql/data
+    #
+    # Purpose:
+    # - Stores data permanently.
+    # - Managed by Docker.
+    # - Data survives container deletion/recreation.
+    #
+    # Common use cases:
+    # - PostgreSQL
+    # - MySQL
+    # - MongoDB
+    # - Redis persistence
+    #
+    #
+    # 2. Bind Mount
+    # ----------------
+    # Example:
+    #   ./Rel-CRM-Frontend:/app
+    #
+    # Purpose:
+    # - Mirrors a local folder into the container.
+    # - Any file changes on the host are immediately visible inside the container.
+    #
+    # Common use cases:
+    # - React/Vite development
+    # - Django/Flask/FastAPI development
+    # - Live code editing & Hot Reloading
+    #
+    #
+    # 3. Anonymous Volume
+    # --------------------
+    # Example:
+    #   /app/node_modules
+    #
+    # Purpose:
+    # - Creates an unnamed Docker-managed volume for a specific container path.
+    # - Prevents a bind mount from overwriting files that should remain inside
+    #   the container.
+    #
+    # In Node.js projects:
+    # - ./Rel-CRM-Frontend:/app mounts the entire project.
+    # - Without /app/node_modules, the host's node_modules (or an empty/missing
+    #   folder) would replace the container's Linux-compatible node_modules.
+    # - The anonymous volume preserves the container's own node_modules while
+    #   everything else (src/, public/, package.json, etc.) comes from the host.
+    #
+    #
+    # ============================================
+    # Summary
+    # ============================================
+    #
+    # Named Volume    -> Persistent data storage.
+    # Bind Mount      -> Share local files with the container (live sync).
+    # Anonymous Volume-> Protect specific container directories from being
+    #                   overwritten by a bind mount.
